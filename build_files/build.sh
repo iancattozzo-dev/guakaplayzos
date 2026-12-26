@@ -580,7 +580,8 @@ def steam_games():
     return games
 
 def desktop_app(word):
-    for d in ("/usr/share/applications", "/var/lib/flatpak/exports/share/applications"):
+    for d in (os.path.expanduser("~/.local/share/applications"), "/usr/share/applications",
+              "/var/lib/flatpak/exports/share/applications"):
         for path in glob.glob(f"{d}/*.desktop"):
             if word in os.path.basename(path).lower():
                 return path
@@ -811,9 +812,10 @@ cat > /usr/share/applications/ianez.desktop <<'EOF'
 Type=Application
 Name=Ianez
 Comment=Assistente di gioco
-Exec=/usr/bin/ianez --voce
+Exec=/usr/bin/ianez-app
 Icon=ianez
-Terminal=true
+Terminal=false
+StartupWMClass=Ianez
 Categories=Game;
 EOF
 
@@ -951,7 +953,7 @@ for pattern in "steam.desktop" "*oneclient*.desktop" "*heroicgameslauncher*.desk
 done
 script="
 panels().forEach(function (p) { p.widgets('org.kde.plasma.icontasks').forEach(function (w) {
-  w.currentConfigGroup = ['General']; w.writeConfig('launchers', '$pins'); }); });
+  w.currentConfigGroup = ['General']; w.writeConfig('launchers', '$pins'.split(',')); }); });
 var d = desktops()[0];
 if (d) d.addWidget('org.guakaplayz.system');
 "
@@ -1021,8 +1023,161 @@ Type=Application
 Name=Guaka Browser
 Comment=Il browser di GuakaPlayzOS
 Exec=/usr/bin/guaka-browser %u
-Icon=guakaplayz-logo
+Icon=guaka-browser
 Terminal=false
 StartupWMClass=GuakaBrowser
 Categories=Network;WebBrowser;
 EOF
+
+# ---- Guaka Browser icon ----
+cat > /usr/share/icons/hicolor/scalable/apps/guaka-browser.svg <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
+<circle cx="64" cy="64" r="60" fill="#ff7a00"/>
+<g fill="none" stroke="#fff" stroke-width="7"><circle cx="64" cy="64" r="42"/><ellipse cx="64" cy="64" rx="19" ry="42"/><path d="M22 64H106"/></g>
+</svg>
+EOF
+
+# ---- Ianez as an app with its own window ----
+dnf5 -y install python3-tkinter
+cat > /usr/bin/ianez-app <<'IANEZAPP'
+#!/usr/bin/env python3
+"""Ianez come app: finestra con la faccia."""
+import contextlib, importlib.machinery, importlib.util, io, json, math, os, queue, re, sys, threading
+import tkinter as tk
+
+os.environ["PATH"] += os.pathsep + "/home/linuxbrew/.linuxbrew/bin"
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("ianez", os.environ.get("IANEZ_CORE", "/usr/bin/ianez"))
+core = importlib.util.module_from_spec(importlib.util.spec_from_loader("ianez", loader))
+loader.exec_module(core)
+
+BG, DARK, ORANGE, INK = "#1c0b02", "#33180a", "#ff7a00", "#1f2d10"
+root = tk.Tk(className="Ianez")
+root.title("Ianez")
+root.configure(bg=BG)
+canvas = tk.Canvas(root, width=300, height=320, bg=BG, highlightthickness=0)
+canvas.pack()
+answer = tk.Label(root, text="Ciao, sono Ianez! Cosa giochiamo?", bg=BG, fg="white",
+                  wraplength=360, font=("Sans", 12))
+answer.pack(padx=16, pady=8, fill="x")
+talk = tk.Button(root, text="Parla", bg=ORANGE, fg="white", activebackground="#c74e00",
+                 activeforeground="white", relief="flat", font=("Sans", 14, "bold"))
+talk.pack(padx=16, pady=4, fill="x")
+entry = tk.Entry(root, bg=DARK, fg="white", insertbackground=ORANGE, font=("Sans", 12))
+entry.pack(padx=16, pady=(4, 14), fill="x")
+
+state = {"busy": False, "tick": 0, "talk": 0, "server": None, "ready": False}
+results = queue.Queue()
+history = [{"role": "system", "content": core.SYSTEM}]
+
+def draw():
+    t = state["tick"]
+    canvas.delete("all")
+    body = [150,10, 200,28, 222,95, 270,165, 278,225, 248,295, 150,312, 52,295, 22,225, 30,165, 78,95, 100,28]
+    canvas.create_polygon(body, smooth=True, fill="#d9e87a", outline="#2f4a16", width=12)
+    for x in (122, 178):
+        if t % 50 < 2:
+            canvas.create_line(x - 13, 112, x + 13, 112, fill=INK, width=4)
+        else:
+            canvas.create_oval(x - 13, 99, x + 13, 125, fill=INK, outline="")
+            canvas.create_oval(x - 1, 103, x + 8, 112, fill="white", outline="")
+    if state["talk"] > 0:
+        h = 6 + 16 * abs(math.sin(t))
+        canvas.create_oval(132, 140, 168, 140 + h, fill=INK, outline="")
+    else:
+        canvas.create_line(128, 141, 138, 151, 150, 155, 162, 151, 172, 141, smooth=True, fill=INK, width=5)
+    canvas.create_oval(105, 185, 195, 275, fill="#8a4a1c", outline="")
+    canvas.create_oval(122, 200, 145, 215, fill="#c98a4b", outline="")
+
+def handle(q):
+    """Restituisce (risposta, chiudere)."""
+    low = q.lower()
+    out = io.StringIO()
+    if low == "giochi":
+        return "\n".join(sorted(core.steam_games())) or "Nessun gioco Steam trovato.", False
+    if re.fullmatch(r"((super|modalit\S*|avvia|attiva|stop|fine|disattiva|basta) )*concentrazione", low):
+        with contextlib.redirect_stdout(out):
+            done = core.focus(not re.match(r"(stop|fine|disattiva|basta|esci)", low))
+        return out.getvalue().strip(), done
+    if re.match(r"modalit\S* (gioco|normale)", low):
+        with contextlib.redirect_stdout(out):
+            core.game_mode(low.endswith("gioco"))
+        return out.getvalue().strip(), False
+    if re.match(r"(avvia|apri|lancia) (il )?server", low):
+        with contextlib.redirect_stdout(out):
+            core.start_server()
+        return out.getvalue().strip(), False
+    m = re.match(r"(avvia|apri|lancia)\s+(.+)", low)
+    if m:
+        with contextlib.redirect_stdout(out):
+            done = core.launch(m[2])
+        return out.getvalue().strip() or "Buon divertimento!", done
+    if not state["ready"]:
+        state["server"] = core.start_ai()
+        state["ready"] = True
+    history.append({"role": "user", "content": q})
+    data = {"model": core.MODEL, "messages": history[:1] + history[1:][-12:], "stream": False}
+    reply = json.load(core.call("/api/chat", data))["message"]["content"]
+    history.append({"role": "assistant", "content": reply})
+    return reply, False
+
+def work(q):
+    try:
+        if q is None:
+            with contextlib.redirect_stdout(io.StringIO()):
+                q = core.listen(core.setup_voice())
+            if not q:
+                results.put(("Non ho sentito niente. Riprova.", False))
+                return
+        if q.lower() in ("esci", "exit"):
+            results.put(("Ciao!", True))
+            return
+        results.put(handle(q))
+    except Exception as e:
+        results.put((f"Errore: {e}", False))
+
+def run(q):
+    if state["busy"]:
+        return
+    state["busy"] = True
+    talk.config(state="disabled", text="Ti ascolto..." if q is None else "Un attimo...")
+    answer.config(text="..." if q is None else "Sto pensando...")
+    threading.Thread(target=work, args=(q,), daemon=True).start()
+
+def send(_event):
+    q = entry.get().strip()
+    if q and not state["busy"]:
+        entry.delete(0, "end")
+        run(q)
+
+def close():
+    if state["ready"]:
+        try:
+            core.call("/api/generate", {"model": core.MODEL, "keep_alive": 0}, timeout=5)
+        except OSError:
+            pass
+    if state["server"]:
+        state["server"].terminate()
+    root.destroy()
+
+def animate():
+    state["tick"] += 1
+    state["talk"] = max(0, state["talk"] - 1)
+    draw()
+    if not results.empty():
+        text, quit_after = results.get()
+        state["busy"], state["talk"] = False, 30
+        answer.config(text=text[:700])
+        talk.config(state="normal", text="Parla")
+        if quit_after:
+            root.after(1500, close)
+            return
+    root.after(90, animate)
+
+talk.config(command=lambda: run(None))
+entry.bind("<Return>", send)
+root.protocol("WM_DELETE_WINDOW", close)
+animate()
+root.mainloop()
+IANEZAPP
+chmod +x /usr/bin/ianez-app
