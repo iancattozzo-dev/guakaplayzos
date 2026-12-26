@@ -1039,10 +1039,11 @@ EOF
 
 # ---- Ianez as an app with its own window ----
 dnf5 -y install python3-tkinter
+dnf5 -y install espeak-ng || echo "WARNING: espeak-ng was not installed"
 cat > /usr/bin/ianez-app <<'IANEZAPP'
 #!/usr/bin/env python3
 """Ianez come app: finestra con la faccia."""
-import contextlib, importlib.machinery, importlib.util, io, json, math, os, queue, re, sys, threading
+import array, contextlib, difflib, glob, importlib.machinery, importlib.util, io, json, math, os, queue, re, signal, sys, tempfile, threading
 import tkinter as tk
 
 os.environ["PATH"] += os.pathsep + "/home/linuxbrew/.linuxbrew/bin"
@@ -1050,6 +1051,200 @@ sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("ianez", os.environ.get("IANEZ_CORE", "/usr/bin/ianez"))
 core = importlib.util.module_from_spec(importlib.util.spec_from_loader("ianez", loader))
 loader.exec_module(core)
+
+import shutil, subprocess, time, urllib.request
+
+# ---- voce ----
+VOICE_DIR = os.path.expanduser("~/.local/share/ianez/voce")
+VOICE = f"{VOICE_DIR}/it_IT-riccardo-x_low.onnx"
+VOICE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/riccardo/x_low/it_IT-riccardo-x_low.onnx"
+VOICE_PY = f"{VOICE_DIR}/venv/bin/python"
+VOICE_OK = f"{VOICE_DIR}/pronta"
+
+def prepare_voice():
+    """Installa la voce naturale la prima volta; nel frattempo si usa espeak."""
+    if os.path.exists(VOICE_OK):
+        return
+    try:
+        os.makedirs(VOICE_DIR, exist_ok=True)
+        if not shutil.which("uv"):
+            subprocess.run(["brew", "install", "uv"], check=True, capture_output=True)
+        subprocess.run(["uv", "venv", "--clear", "--python", "3.12", f"{VOICE_DIR}/venv"], check=True, capture_output=True)
+        subprocess.run(["uv", "pip", "install", "--python", VOICE_PY, "piper-tts"], check=True, capture_output=True)
+        for url, path in ((VOICE_URL, VOICE), (VOICE_URL + ".json", VOICE + ".json")):
+            urllib.request.urlretrieve(url, path + ".part")
+            os.replace(path + ".part", path)
+        open(VOICE_OK, "w").close()
+    except (OSError, subprocess.CalledProcessError) as e:
+        print("Voce naturale non installata:", e)
+
+def speak(text):
+    text = " ".join(text.split())[:600]
+    if not text:
+        return
+    wav = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), f"ianez-{os.getpid()}.wav")
+    if os.path.exists(VOICE_OK):
+        for module in ("piper", "piper_tts"):
+            r = subprocess.run([VOICE_PY, "-m", module, "-m", VOICE, "-f", wav, "--", text], capture_output=True)
+            if r.returncode == 0:
+                subprocess.run(["pw-play", wav])
+                os.remove(wav)
+                return
+    if shutil.which("espeak-ng"):
+        subprocess.run(["espeak-ng", "-v", "it", text])
+
+# ---- promemoria e comandi del PC ----
+NUMBERS = {"un": 1, "uno": 1, "una": 1, "un'": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6,
+           "sette": 7, "otto": 8, "nove": 9, "dieci": 10, "quindici": 15, "venti": 20, "venticinque": 25,
+           "trenta": 30, "quaranta": 40, "quarantacinque": 45, "cinquanta": 50, "sessanta": 60}
+
+def reminder(q):
+    if not re.search(r"\b(ricordami|timer|svegliami|avvisami)\b", q):
+        return None
+    q = q.replace("mezz'ora", "30 minuti").replace("un'ora", "1 ora")
+    m = re.search(r"(?:\b(?:tra|fra|di|da)\s+)?\b(\d+|" + "|".join(NUMBERS) + r")\s+(second[oi]|minut[oi]|or[ae])\b", q)
+    if not m:
+        return "Tra quanto? Per esempio: ricordami tra 20 minuti di bere."
+    n = int(m[1]) if m[1].isdigit() else NUMBERS[m[1]]
+    secs = n * {"s": 1, "m": 60, "o": 3600}[m[2][0]]
+    rest = (q[:m.start()] + " " + q[m.end():])
+    rest = re.sub(r"\b(ricordami|avvisami|svegliami|metti|imposta|un timer|timer)\b", " ", rest)
+    what = re.sub(r"^(di|che|per)\s+", "", " ".join(rest.split())) or "tempo scaduto"
+    r = subprocess.run(["systemd-run", "--user", "--collect", "--quiet", f"--on-active={secs}",
+                        "/usr/bin/ianez-app", "--promemoria", what], capture_output=True)
+    if r.returncode:
+        return "Non sono riuscito a impostare il promemoria."
+    unit = {"s": ("secondo", "secondi"), "m": ("minuto", "minuti"), "o": ("ora", "ore")}[m[2][0]]
+    return f"Va bene. Tra {n} {unit[n != 1]}: {what}."
+
+def temperature():
+    for hw in glob.glob("/sys/class/hwmon/hwmon*"):
+        try:
+            if open(f"{hw}/name").read().strip() in ("coretemp", "k10temp"):
+                return f"Il processore è a {int(open(f'{hw}/temp1_input').read()) // 1000} gradi."
+        except OSError:
+            pass
+    return "Non riesco a leggere la temperatura."
+
+def ram():
+    info = dict(line.split(":", 1) for line in open("/proc/meminfo"))
+    total, free = (int(info[k].split()[0]) / 1048576 for k in ("MemTotal", "MemAvailable"))
+    return f"Stai usando {total - free:.1f} giga di RAM su {total:.1f}."
+
+CLOSE = {"discord": ["flatpak", "kill", "com.discordapp.Discord"],
+         "heroic": ["flatpak", "kill", "com.heroicgameslauncher.hgl"],
+         "steam": ["steam", "-shutdown"],
+         "minecraft": ["pkill", "-f", "net\\.minecraft"],
+         "browser": ["flatpak", "kill", "org.mozilla.firefox"]}
+
+def extra(q):
+    """Risposta se q è un promemoria o un comando del PC, altrimenti None."""
+    q = " ".join(re.sub(r"[.,!?]+", " ", q.lower()).split())
+    answer = reminder(q)
+    if answer:
+        return answer
+    sink = "@DEFAULT_AUDIO_SINK@"
+    m = re.fullmatch(r"(alza|abbassa)( un po')?( il)? volume", q)
+    if m:
+        step = "10%+" if m[1] == "alza" else "10%-"
+        subprocess.run(["wpctl", "set-volume", "-l", "1.0", sink, step])
+        return "Volume alzato." if m[1] == "alza" else "Volume abbassato."
+    m = re.fullmatch(r"(metti il )?volume (al )?(\d{1,3}) ?(%|per cento)?", q)
+    if m:
+        level = min(int(m[3]), 100)
+        subprocess.run(["wpctl", "set-volume", sink, f"{level}%"])
+        return f"Volume al {level} per cento."
+    if re.fullmatch(r"(muto|silenzia( tutto)?|togli l'audio)", q):
+        subprocess.run(["wpctl", "set-mute", sink, "1"])
+        return "Audio disattivato."
+    if re.fullmatch(r"(riattiva|rimetti)( l'audio)?|togli il muto", q):
+        subprocess.run(["wpctl", "set-mute", sink, "0"])
+        return "Audio riattivato."
+    m = re.fullmatch(r"(chiudi|esci da) (il )?(discord|heroic|steam|minecraft|browser)", q)
+    if m:
+        ok = subprocess.run(CLOSE[m[3]], capture_output=True).returncode == 0
+        return f"Ho chiuso {m[3]}." if ok else f"{m[3].capitalize()} non sembra aperto."
+    if re.fullmatch(r"(che |quale )?temperatur[ae]( (ha|del|della) (il |la )?(pc|cpu|processore))?", q):
+        return temperature()
+    if re.fullmatch(r"(quanta )?(ram|memoria)( (sto|stai) usando| libera| usata)?", q):
+        return ram()
+    return None
+
+if sys.argv[1:2] == ["--promemoria"]:
+    what = " ".join(sys.argv[2:])
+    subprocess.run(["notify-send", "-u", "critical", "-a", "Ianez", "-i", "ianez", "Promemoria di Ianez", what])
+    speak("Promemoria: " + what)
+    sys.exit()
+
+# ---- ascolto ----
+APPS = ["minecraft", "steam", "heroic", "discord", "browser"]
+
+def rms(chunk):
+    samples = array.array("h", chunk[:len(chunk) // 2 * 2])
+    return math.sqrt(sum(x * x for x in samples) / len(samples)) if samples else 0
+
+def record(wav):
+    """Registra finché smetti di parlare (massimo 12 secondi)."""
+    p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", wav])
+    start, pos, floor, heard, last = time.time(), 44, None, False, time.time()
+    while p.poll() is None:
+        time.sleep(0.2)
+        now = time.time()
+        try:
+            with open(wav, "rb") as f:
+                f.seek(pos)
+                chunk = f.read()
+        except OSError:
+            chunk = b""
+        if len(chunk) >= 2:
+            pos += len(chunk) // 2 * 2
+            level = rms(chunk)
+            floor = level if floor is None else min(floor, level)
+            if level > max(floor * 3, 400):
+                heard, last = True, now
+        if now - start > 12 or (heard and now - last > 1.5) or (not heard and now - start > 6):
+            break
+    if p.poll() is None:
+        p.send_signal(signal.SIGINT)
+    p.wait()
+
+def listen(exe):
+    hint = "Ianez, avvia, chiudi, ricordami tra 20 minuti, alza il volume, super concentrazione, "
+    hint += ", ".join(APPS + sorted(core.steam_games())[:30]) + "."
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = f"{tmp}/voce.wav"
+        record(wav)
+        out = subprocess.run([exe, "-m", core.WHISPER_MODEL, "-l", "it", "-nt", "-np", "--prompt", hint, "-f", wav],
+                             capture_output=True, text=True, check=True).stdout
+    return re.sub(r"\[.*?\]|\(.*?\)", "", out).strip(" \n.!?,")
+
+def normalize(q):
+    """Toglie le parole di cortesia e uniforma i verbi, per riconoscere i comandi."""
+    t = " ".join(re.sub(r"[.,!?]+", " ", q.lower()).split())
+    t = re.sub(r"\b(per favore|per piacere|grazie)\b", " ", t)
+    t = " ".join(t.split())
+    t = re.sub(r"^((ehi|hey|ciao|ok|allora|dai|ianez|yanez|janez)\b ?)+", "", t)
+    t = re.sub(r"^(mi )?(puoi|potresti|riesci a|vorrei|voglio)\b ?", "", t)
+    t = re.sub(r"^(aprimi|aprirmi|aprire|apre|apri|avviami|avviarmi|avviare|avvio|lanciami|lanciarmi|lanciare|fai partire|far partire|farmi partire|fammi partire|fammi giocare a|farmi giocare a|giocare a|giochiamo a|gioca a)\b", "avvia", t)
+    t = re.sub(r"^(chiudimi|chiudermi|chiudere)\b", "chiudi", t)
+    t = " ".join(t.split())
+    # "accendi", anche se capito male ("appendi"), quando segue un gioco o un'app
+    verb, _, rest = t.partition(" ")
+    if rest and difflib.get_close_matches(verb, ["accendi", "avvia", "lancia"], n=1, cutoff=0.7):
+        known = [core.clean(n) for n in APPS + list(core.steam_games())]
+        if any(core.clean(resolve(rest)) in k for k in known):
+            t = "avvia " + rest
+    return t
+
+def resolve(name):
+    """Trova il gioco o l'app più simile a quello che hai detto."""
+    name = re.sub(r"^(il gioco |il |lo |la |l')", "", name)
+    names = {core.clean(n): n.lower() for n in APPS + list(core.steam_games())}
+    key = core.clean(name)
+    if any(key and key in k for k in names):
+        return name
+    close = difflib.get_close_matches(key, names, n=1, cutoff=0.6)
+    return names[close[0]] if close else name
 
 BG, DARK, ORANGE, INK = "#1c0b02", "#33180a", "#ff7a00", "#1f2d10"
 root = tk.Tk(className="Ianez")
@@ -1066,7 +1261,7 @@ talk.pack(padx=16, pady=4, fill="x")
 entry = tk.Entry(root, bg=DARK, fg="white", insertbackground=ORANGE, font=("Sans", 12))
 entry.pack(padx=16, pady=(4, 14), fill="x")
 
-state = {"busy": False, "tick": 0, "talk": 0, "server": None, "ready": False}
+state = {"busy": False, "tick": 0, "talk": 0, "server": None, "ready": False, "speaking": None, "quit": False}
 results = queue.Queue()
 history = [{"role": "system", "content": core.SYSTEM}]
 
@@ -1091,8 +1286,11 @@ def draw():
 
 def handle(q):
     """Restituisce (risposta, chiudere)."""
-    low = q.lower()
+    low = normalize(q)
     out = io.StringIO()
+    done_extra = extra(low)
+    if done_extra:
+        return done_extra, False
     if low == "giochi":
         return "\n".join(sorted(core.steam_games())) or "Nessun gioco Steam trovato.", False
     if re.fullmatch(r"((super|modalit\S*|avvia|attiva|stop|fine|disattiva|basta) )*concentrazione", low):
@@ -1110,7 +1308,7 @@ def handle(q):
     m = re.match(r"(avvia|apri|lancia)\s+(.+)", low)
     if m:
         with contextlib.redirect_stdout(out):
-            done = core.launch(m[2])
+            done = core.launch(resolve(m[2]))
         return out.getvalue().strip() or "Buon divertimento!", done
     if not state["ready"]:
         state["server"] = core.start_ai()
@@ -1125,7 +1323,7 @@ def work(q):
     try:
         if q is None:
             with contextlib.redirect_stdout(io.StringIO()):
-                q = core.listen(core.setup_voice())
+                q = listen(core.setup_voice())
             if not q:
                 results.put(("Non ho sentito niente. Riprova.", False))
                 return
@@ -1166,17 +1364,26 @@ def animate():
     draw()
     if not results.empty():
         text, quit_after = results.get()
-        state["busy"], state["talk"] = False, 30
         answer.config(text=text[:700])
-        talk.config(state="normal", text="Parla")
-        if quit_after:
-            root.after(1500, close)
-            return
+        talk.config(state="disabled", text="Sto parlando...")
+        state["speaking"] = threading.Thread(target=speak, args=(text,), daemon=True)
+        state["speaking"].start()
+        state["quit"] = quit_after
+    if state["speaking"]:
+        if state["speaking"].is_alive():
+            state["talk"] = 2
+        else:
+            state["speaking"], state["busy"] = None, False
+            talk.config(state="normal", text="Parla")
+            if state["quit"]:
+                root.after(800, close)
+                return
     root.after(90, animate)
 
 talk.config(command=lambda: run(None))
 entry.bind("<Return>", send)
 root.protocol("WM_DELETE_WINDOW", close)
+threading.Thread(target=prepare_voice, daemon=True).start()
 animate()
 root.mainloop()
 IANEZAPP
