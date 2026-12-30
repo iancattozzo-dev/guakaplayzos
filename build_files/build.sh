@@ -1,10 +1,10 @@
 #!/bin/bash
 # GuakaPlayzOS customizations on top of Bazzite
 set -ouex pipefail
-
+ 
 # System name
 sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="GuakaPlayzOS"/' /usr/lib/os-release
-
+ 
 # Install Heroic once, on the first boot with internet
 cat > /usr/libexec/guakaplayz-apps <<'EOF'
 #!/bin/bash
@@ -14,30 +14,30 @@ flatpak install --system -y flathub com.heroicgameslauncher.hgl com.discordapp.D
 touch /var/lib/guakaplayz-apps.done
 EOF
 chmod +x /usr/libexec/guakaplayz-apps
-
+ 
 cat > /usr/lib/systemd/system/guakaplayz-apps.service <<'EOF'
 [Unit]
 Description=Install GuakaPlayzOS apps
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=!/var/lib/guakaplayz-apps.done
-
+ 
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/guakaplayz-apps
 Restart=on-failure
 RestartSec=60
-
+ 
 [Install]
 WantedBy=multi-user.target
 EOF
-
+ 
 systemctl enable guakaplayz-apps.service
-
+ 
 # ---- Look: orange, glass taskbar, custom widgets (KDE Plasma) ----
 W=/usr/share/plasma/plasmoids/org.guakaplayz.clock
 mkdir -p "$W/contents/ui"
-
+ 
 cat > "$W/metadata.json" <<'EOF'
 {
   "KPackageStructure": "Plasma/Applet",
@@ -51,26 +51,26 @@ cat > "$W/metadata.json" <<'EOF'
   "X-Plasma-API-Minimum-Version": "6.0"
 }
 EOF
-
+ 
 cat > "$W/contents/ui/main.qml" <<'EOF'
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-
+ 
 PlasmoidItem {
     id: root
     property date now: new Date()
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
-
+ 
     Timer {
         interval: 1000
         running: true
         repeat: true
         onTriggered: root.now = new Date()
     }
-
+ 
     fullRepresentation: Rectangle {
         Layout.minimumWidth: 220
         Layout.minimumHeight: 120
@@ -78,7 +78,7 @@ PlasmoidItem {
         color: "#66201008"
         border.color: "#88ff7a00"
         border.width: 1
-
+ 
         Column {
             anchors.centerIn: parent
             Text {
@@ -98,7 +98,7 @@ PlasmoidItem {
     }
 }
 EOF
-
+ 
 # Make your own widget: guakaplayz-new-widget NAME
 cat > /usr/bin/guakaplayz-new-widget <<'EOF'
 #!/bin/bash
@@ -117,7 +117,7 @@ sed -i "s/org\.guakaplayz\.clock/org.guakaplayz.$name/; s/GuakaPlayz Clock/$name
 echo "Edit $dst/contents/ui/main.qml, then log out and in, and use Add Widgets."
 EOF
 chmod +x /usr/bin/guakaplayz-new-widget
-
+ 
 # Apply the look once per user
 cat > /usr/libexec/guakaplayz-look <<'EOF'
 #!/bin/bash
@@ -136,7 +136,7 @@ if (d) d.addWidget("org.guakaplayz.numberclock");
 busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$script" && touch "$done_file"
 EOF
 chmod +x /usr/libexec/guakaplayz-look
-
+ 
 cat > /etc/xdg/autostart/guakaplayz-look.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -145,36 +145,36 @@ Exec=/usr/libexec/guakaplayz-look
 OnlyShowIn=KDE;
 NoDisplay=true
 EOF
-
+ 
 # ---- Glass clock with numbers 1-12 ----
 N=/usr/share/plasma/plasmoids/org.guakaplayz.numberclock
 mkdir -p "$N/contents/ui"
 sed 's/org\.guakaplayz\.clock/org.guakaplayz.numberclock/; s/GuakaPlayz Clock/GuakaPlayz Numbered Clock/' \
   /usr/share/plasma/plasmoids/org.guakaplayz.clock/metadata.json > "$N/metadata.json"
-
+ 
 cat > "$N/contents/ui/main.qml" <<'EOF'
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
-
+ 
 PlasmoidItem {
     id: root
     property date now: new Date()
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
-
+ 
     Timer {
         interval: 1000
         running: true
         repeat: true
         onTriggered: root.now = new Date()
     }
-
+ 
     fullRepresentation: Item {
         Layout.minimumWidth: 220
         Layout.minimumHeight: 220
-
+ 
         Rectangle {
             id: face
             anchors.centerIn: parent
@@ -184,7 +184,7 @@ PlasmoidItem {
             color: "#66201008"
             border.color: "#88ff7a00"
             border.width: 2
-
+ 
             Repeater {
                 model: 12
                 Text {
@@ -198,7 +198,7 @@ PlasmoidItem {
                     font.bold: true
                 }
             }
-
+ 
             component Hand: Rectangle {
                 property real angle: 0
                 property real len: 0.3
@@ -210,11 +210,11 @@ PlasmoidItem {
                 transformOrigin: Item.Bottom
                 rotation: angle
             }
-
+ 
             Hand { width: 7; len: 0.22; color: "white"; angle: (root.now.getHours() % 12) * 30 + root.now.getMinutes() / 2 }
             Hand { width: 5; len: 0.31; color: "white"; angle: root.now.getMinutes() * 6 }
             Hand { width: 2; len: 0.33; color: "#ff7a00"; angle: root.now.getSeconds() * 6 }
-
+ 
             Rectangle {
                 anchors.centerIn: parent
                 width: 12
@@ -226,7 +226,7 @@ PlasmoidItem {
     }
 }
 EOF
-
+ 
 # ---- Avocado wallpaper ----
 mkdir -p /usr/share/wallpapers
 cat > /usr/share/wallpapers/guakaplayz-avocado.svg <<'EOF'
@@ -246,7 +246,7 @@ cat > /usr/share/wallpapers/guakaplayz-avocado.svg <<'EOF'
   <ellipse cx="920" cy="635" rx="32" ry="20" fill="#fff" opacity="0.3" transform="rotate(-35 920 635)"/>
 </svg>
 EOF
-
+ 
 # ---- Avocado logo and boot screen ----
 mkdir -p /usr/share/icons/hicolor/scalable/apps
 cat > /usr/share/icons/hicolor/scalable/apps/guakaplayz-logo.svg <<'EOF'
@@ -503,7 +503,7 @@ yxJfgR8FiA8gXoAOAxgGyDAF7ScEvZSSqwTo4Th62TtKz5mZRBMTExMTExMTE5Ok5v8DSToI2kHX
 nlEAAAAASUVORK5CYII=
 EOF
 plymouth-set-default-theme guakaplayz
-
+ 
 # Rebuild the startup image so it contains the new boot screen
 KVER=$(ls /usr/lib/modules | sort -V | tail -n 1)
 DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$KVER" --reproducible --zstd --add ostree -f "/usr/lib/modules/$KVER/initramfs.img"
@@ -511,7 +511,7 @@ chmod 0600 "/usr/lib/modules/$KVER/initramfs.img"
 else
   echo "WARNING: boot screen skipped"
 fi
-
+ 
 # ---- Avocado greeting in the terminal ----
 cat > /etc/profile.d/guakaplayz-avocado.sh <<'EOF'
 case $- in
@@ -541,26 +541,27 @@ ART
   ;;
 esac
 EOF
-
+ 
 # ---- Minecraft launcher: OneLauncher (its downloads are named OneClient) ----
 URL=$(curl -fsSL https://api.github.com/repos/Polyfrost/OneLauncher/releases/latest \
   | grep -o 'https://[^"]*x86_64\.rpm' | head -n 1) || URL=""
-if [ -z "$URL" ] || ! dnf5 -y install "$URL"; then
-  echo "WARNING: OneLauncher was not installed"
-fi
-
+# Known good version, used when the newest release has no working rpm
+PINNED=https://github.com/Polyfrost/OneLauncher/releases/download/oneclient-2.16.1/OneClient_2.16.1_linux_x86_64.rpm
+# If both fail the build stops, so you keep the image that still has the launcher
+{ [ -n "$URL" ] && dnf5 -y install "$URL"; } || dnf5 -y install "$PINNED"
+ 
 # ---- Ianez, local AI assistant ----
 cat > /usr/bin/ianez <<'IANEZ'
 #!/usr/bin/env python3
 """Ianez: assistente locale di GuakaPlayzOS."""
 import glob, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request
-
+ 
 MODEL = os.environ.get("IANEZ_MODEL", "gemma3:4b")
 API = "http://127.0.0.1:11434"
 SYSTEM = ("Sei Ianez, l'assistente di gioco di GuakaPlayzOS. Rispondi sempre in italiano, "
           "in modo breve, chiaro e amichevole. Aiuti con i videogiochi. "
           "Se non sei sicuro di qualcosa, dillo.")
-
+ 
 def steam_games():
     root = os.path.expanduser("~/.local/share/Steam")
     libs = {root}
@@ -578,7 +579,7 @@ def steam_games():
             if i and n and not re.match(r"(Proton|Steam)", n[1]):
                 games[n[1]] = i[1]
     return games
-
+ 
 def desktop_app(word):
     for d in (os.path.expanduser("~/.local/share/applications"), "/usr/share/applications",
               "/var/lib/flatpak/exports/share/applications"):
@@ -586,14 +587,14 @@ def desktop_app(word):
             if word in os.path.basename(path).lower():
                 return path
     return None
-
+ 
 def start(cmd):
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
-
+ 
 def clean(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
-
+ 
 def game_mode(on):
     base = ["kwriteconfig6", "--notify", "--file", "plasmanotifyrc", "--group", "DoNotDisturb", "--key", "Until"]
     try:
@@ -602,7 +603,7 @@ def game_mode(on):
         print("Modalit\u00e0 gioco attiva." if on else "Modalit\u00e0 normale.")
     except (OSError, subprocess.CalledProcessError):
         print("Non riesco a cambiare tutte le impostazioni.")
-
+ 
 def start_server():
     script = os.path.expanduser("~/minecraft-server/start.sh")
     if not os.path.exists(script):
@@ -611,16 +612,16 @@ def start_server():
     subprocess.Popen(["konsole" if shutil.which("konsole") else "ptyxis", "--workdir" if shutil.which("konsole") else "--working-directory",
                       os.path.dirname(script), "-e" if shutil.which("konsole") else "--", "bash", script], start_new_session=True)
     print("Avvio il server...")
-
+ 
 def other_apps():
     out = subprocess.run(["systemctl", "--user", "list-units", "--type=scope,service", "--state=running",
                           "--plain", "--no-legend", "app-*"], capture_output=True, text=True).stdout
     return [line.split()[0] for line in out.splitlines() if line.strip()]
-
+ 
 def set_weight(unit, weight):
     subprocess.run(["systemctl", "--user", "set-property", "--runtime", unit, f"CPUWeight={weight}"],
                    stderr=subprocess.DEVNULL)
-
+ 
 def focus(on):
     """True se ha attivato la concentrazione e avviato il launcher."""
     mc = desktop_app("oneclient")
@@ -638,7 +639,7 @@ def focus(on):
     else:
         print("Super concentrazione disattivata.")
     return on
-
+ 
 def launch(name):
     """True se ha avviato qualcosa."""
     key = clean(name)
@@ -666,18 +667,18 @@ def launch(name):
     else:
         print("Gioco non trovato. Scrivi 'giochi' per la lista di Steam.")
     return False
-
+ 
 def call(path, data=None, timeout=600):
     body = json.dumps(data).encode() if data else None
     return urllib.request.urlopen(urllib.request.Request(API + path, data=body), timeout=timeout)
-
+ 
 def up():
     try:
         call("/api/version", timeout=2)
         return True
     except OSError:
         return False
-
+ 
 def start_ai():
     exe = shutil.which("ollama") or "/home/linuxbrew/.linuxbrew/bin/ollama"
     if not os.path.exists(exe):
@@ -696,13 +697,13 @@ def start_ai():
         print("Scarico il modello (solo la prima volta)...")
         subprocess.run([exe, "pull", MODEL], check=True)
     return server
-
+ 
 def not_downloaded():
     names = [m["name"] for m in json.load(call("/api/tags"))["models"]]
     return MODEL not in names
-
+ 
 FACES = {"ciao": ("^", "^", "\\__/"), "penso": ("o", "O", " ~~ "), "gioco": (">", "<", "\\__/")}
-
+ 
 def face(mood):
     left, right, mouth = FACES[mood]
     print("\033[92m" + "\n".join([
@@ -713,10 +714,10 @@ def face(mood):
         "    \\  (#)  /",
         "     '---'",
     ]) + "\033[0m")
-
+ 
 WHISPER_MODEL = os.path.expanduser("~/.local/share/ianez/ggml-small.bin")
 WHISPER_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
-
+ 
 def setup_voice():
     exe = shutil.which("whisper-cli") or "/home/linuxbrew/.linuxbrew/bin/whisper-cli"
     if not os.path.exists(exe):
@@ -729,7 +730,7 @@ def setup_voice():
         urllib.request.urlretrieve(WHISPER_URL, WHISPER_MODEL + ".part")
         os.replace(WHISPER_MODEL + ".part", WHISPER_MODEL)
     return exe
-
+ 
 def listen(exe):
     with tempfile.TemporaryDirectory() as tmp:
         wav = f"{tmp}/voce.wav"
@@ -742,7 +743,7 @@ def listen(exe):
     if text:
         print("Tu:", text)
     return text
-
+ 
 def main():
     voice = "--voce" in sys.argv
     ear = setup_voice() if voice else None
@@ -801,12 +802,12 @@ def main():
                 pass
         if server:
             server.terminate()
-
+ 
 if __name__ == "__main__":
     main()
 IANEZ
 chmod +x /usr/bin/ianez
-
+ 
 cat > /usr/share/applications/ianez.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -818,7 +819,7 @@ Terminal=false
 StartupWMClass=Ianez
 Categories=Game;
 EOF
-
+ 
 cat > /usr/share/icons/hicolor/scalable/apps/ianez.svg <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="600 190 720 720">
 <defs>    <radialGradient id="pit" cx="38%" cy="32%" r="75%">
@@ -829,10 +830,10 @@ cat > /usr/share/icons/hicolor/scalable/apps/ianez.svg <<'EOF'
   <circle cx="960" cy="675" r="125" fill="url(#pit)"/>
   <ellipse cx="920" cy="635" rx="32" ry="20" fill="#fff" opacity="0.3" transform="rotate(-35 920 635)"/>
 <circle cx="915" cy="455" r="30" fill="#1f2d10"/><circle cx="1005" cy="455" r="30" fill="#1f2d10"/><circle cx="925" cy="445" r="10" fill="#fff"/><circle cx="1015" cy="445" r="10" fill="#fff"/><path d="M915 505 Q960 550 1005 505" fill="none" stroke="#1f2d10" stroke-width="14" stroke-linecap="round"/></svg>
-
+ 
 EOF
-
-
+ 
+ 
 # ---- Ianez says hello at login ----
 cat > /usr/libexec/ianez-ciao <<'EOF'
 #!/bin/bash
@@ -841,7 +842,7 @@ pw-play /usr/share/sounds/guakaplayz/stereo/desktop-login.wav &
 notify-send -a Ianez -i ianez -t 10000 "Ciao! Sono Ianez" "Bentornato su GuakaPlayzOS. Cosa giochiamo oggi?"
 EOF
 chmod +x /usr/libexec/ianez-ciao
-
+ 
 cat > /etc/xdg/autostart/ianez-ciao.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -850,10 +851,10 @@ Exec=/usr/libexec/ianez-ciao
 OnlyShowIn=KDE;
 NoDisplay=true
 EOF
-
+ 
 # ---- Extras: sounds, orange mouse pointer, system widget, login screen ----
 dnf5 -y install xcursorgen
-
+ 
 C=/usr/share/icons/guakaplayz-cursor
 mkdir -p "$C/cursors"
 printf '[Icon Theme]\nName=GuakaPlayz\nInherits=breeze_cursors\n' > "$C/index.theme"
@@ -875,7 +876,7 @@ aQCscKKSZEhtUpde9vAJEG+bH9U3qbNTC74q9RsW13K+Bc0U0AAAAABJRU5ErkJggg==
 EOF
 echo "32 3 2 /tmp/pointer.png" | xcursorgen - "$C/cursors/default"
 for n in left_ptr arrow; do ln -sf default "$C/cursors/$n"; done
-
+ 
 # Original startup and notification sounds
 S=/usr/share/sounds/guakaplayz
 mkdir -p "$S/stereo"
@@ -893,7 +894,7 @@ tone(d + "desktop-login.wav", [392, 523, 659, 784], 0.16)
 for name in ("message-new-instant", "message", "dialog-information"):
     tone(d + name + ".wav", [659, 988], 0.09)
 EOF
-
+ 
 # CPU temperature and RAM widget
 M=/usr/share/plasma/plasmoids/org.guakaplayz.system
 mkdir -p "$M/contents/ui"
@@ -905,13 +906,13 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
 import org.kde.ksysguard.sensors as Sensors
-
+ 
 PlasmoidItem {
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     preferredRepresentation: fullRepresentation
     Sensors.Sensor { id: temp; sensorId: "cpu/all/averageTemperature" }
     Sensors.Sensor { id: ram; sensorId: "memory/physical/usedPercent" }
-
+ 
     fullRepresentation: Rectangle {
         Layout.minimumWidth: 220
         Layout.minimumHeight: 100
@@ -928,12 +929,12 @@ PlasmoidItem {
     }
 }
 EOF
-
+ 
 # Login screen background (only if this system uses SDDM)
 if [ -d /usr/share/sddm/themes/breeze ]; then
   printf '[General]\ntype=image\nbackground=/usr/share/wallpapers/guakaplayz-avocado.svg\n' > /usr/share/sddm/themes/breeze/theme.conf.user
 fi
-
+ 
 cat > /usr/libexec/guakaplayz-extra <<'EOF'
 #!/bin/bash
 done_file="$HOME/.config/guakaplayz-extra.done"
@@ -942,7 +943,7 @@ sleep 25
 kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image file:///usr/share/wallpapers/guakaplayz-avocado.svg
 kwriteconfig6 --notify --file kdeglobals --group Sounds --key Theme guakaplayz
 plasma-apply-cursortheme guakaplayz-cursor
-
+ 
 # Pin apps to the taskbar, skipping any that are not installed
 # wait (up to 10 minutes) for the first-boot app downloads
 for i in $(seq 120); do [ -e /var/lib/guakaplayz-apps.done ] && break; sleep 5; done
@@ -968,7 +969,7 @@ Exec=/usr/libexec/guakaplayz-extra
 OnlyShowIn=KDE;
 NoDisplay=true
 EOF
-
+ 
 # ---- Guaka Browser: Firefox with our own look, in a separate profile ----
 rpm -q firefox || dnf5 -y install firefox || echo "WARNING: Firefox was not installed"
 mkdir -p /usr/share/guakaplayz
@@ -996,7 +997,7 @@ cat > /usr/share/guakaplayz/start.html <<'EOF'
   <a class="glass" href="https://store.steampowered.com/">Steam</a>
 </nav>
 EOF
-
+ 
 cat > /usr/bin/guaka-browser <<'EOF'
 #!/bin/bash
 p="$HOME/.local/share/guaka-browser"
@@ -1016,7 +1017,7 @@ CSS
 exec firefox --no-remote --profile "$p" --name GuakaBrowser "$@"
 EOF
 chmod +x /usr/bin/guaka-browser
-
+ 
 cat > /usr/share/applications/guaka-browser.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -1028,7 +1029,7 @@ Terminal=false
 StartupWMClass=GuakaBrowser
 Categories=Network;WebBrowser;
 EOF
-
+ 
 # ---- Guaka Browser icon ----
 cat > /usr/share/icons/hicolor/scalable/apps/guaka-browser.svg <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">
@@ -1036,7 +1037,7 @@ cat > /usr/share/icons/hicolor/scalable/apps/guaka-browser.svg <<'EOF'
 <g fill="none" stroke="#fff" stroke-width="7"><circle cx="64" cy="64" r="42"/><ellipse cx="64" cy="64" rx="19" ry="42"/><path d="M22 64H106"/></g>
 </svg>
 EOF
-
+ 
 # ---- Ianez as an app with its own window ----
 dnf5 -y install python3-tkinter
 dnf5 -y install espeak-ng || echo "WARNING: espeak-ng was not installed"
@@ -1045,22 +1046,22 @@ cat > /usr/bin/ianez-app <<'IANEZAPP'
 """Ianez come app: finestra con la faccia."""
 import array, contextlib, difflib, glob, importlib.machinery, importlib.util, io, json, math, os, queue, re, signal, sys, tempfile, threading
 import tkinter as tk
-
+ 
 os.environ["PATH"] += os.pathsep + "/home/linuxbrew/.linuxbrew/bin"
 sys.dont_write_bytecode = True
 loader = importlib.machinery.SourceFileLoader("ianez", os.environ.get("IANEZ_CORE", "/usr/bin/ianez"))
 core = importlib.util.module_from_spec(importlib.util.spec_from_loader("ianez", loader))
 loader.exec_module(core)
-
+ 
 import shutil, subprocess, time, urllib.request
-
+ 
 # ---- voce ----
 VOICE_DIR = os.path.expanduser("~/.local/share/ianez/voce")
 VOICE = f"{VOICE_DIR}/it_IT-riccardo-x_low.onnx"
 VOICE_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/riccardo/x_low/it_IT-riccardo-x_low.onnx"
 VOICE_PY = f"{VOICE_DIR}/venv/bin/python"
 VOICE_OK = f"{VOICE_DIR}/pronta"
-
+ 
 def prepare_voice():
     """Installa la voce naturale la prima volta; nel frattempo si usa espeak."""
     if os.path.exists(VOICE_OK):
@@ -1077,7 +1078,7 @@ def prepare_voice():
         open(VOICE_OK, "w").close()
     except (OSError, subprocess.CalledProcessError) as e:
         print("Voce naturale non installata:", e)
-
+ 
 def speak(text):
     text = " ".join(text.split())[:600]
     if not text:
@@ -1092,12 +1093,12 @@ def speak(text):
                 return
     if shutil.which("espeak-ng"):
         subprocess.run(["espeak-ng", "-v", "it", text])
-
+ 
 # ---- promemoria e comandi del PC ----
 NUMBERS = {"un": 1, "uno": 1, "una": 1, "un'": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5, "sei": 6,
            "sette": 7, "otto": 8, "nove": 9, "dieci": 10, "quindici": 15, "venti": 20, "venticinque": 25,
            "trenta": 30, "quaranta": 40, "quarantacinque": 45, "cinquanta": 50, "sessanta": 60}
-
+ 
 def reminder(q):
     if not re.search(r"\b(ricordami|timer|svegliami|avvisami)\b", q):
         return None
@@ -1116,7 +1117,7 @@ def reminder(q):
         return "Non sono riuscito a impostare il promemoria."
     unit = {"s": ("secondo", "secondi"), "m": ("minuto", "minuti"), "o": ("ora", "ore")}[m[2][0]]
     return f"Va bene. Tra {n} {unit[n != 1]}: {what}."
-
+ 
 def temperature():
     for hw in glob.glob("/sys/class/hwmon/hwmon*"):
         try:
@@ -1125,18 +1126,18 @@ def temperature():
         except OSError:
             pass
     return "Non riesco a leggere la temperatura."
-
+ 
 def ram():
     info = dict(line.split(":", 1) for line in open("/proc/meminfo"))
     total, free = (int(info[k].split()[0]) / 1048576 for k in ("MemTotal", "MemAvailable"))
     return f"Stai usando {total - free:.1f} giga di RAM su {total:.1f}."
-
+ 
 CLOSE = {"discord": ["flatpak", "kill", "com.discordapp.Discord"],
          "heroic": ["flatpak", "kill", "com.heroicgameslauncher.hgl"],
          "steam": ["steam", "-shutdown"],
          "minecraft": ["pkill", "-f", "net\\.minecraft"],
          "browser": ["flatpak", "kill", "org.mozilla.firefox"]}
-
+ 
 def extra(q):
     """Risposta se q è un promemoria o un comando del PC, altrimenti None."""
     q = " ".join(re.sub(r"[.,!?]+", " ", q.lower()).split())
@@ -1169,20 +1170,20 @@ def extra(q):
     if re.fullmatch(r"(quanta )?(ram|memoria)( (sto|stai) usando| libera| usata)?", q):
         return ram()
     return None
-
+ 
 if sys.argv[1:2] == ["--promemoria"]:
     what = " ".join(sys.argv[2:])
     subprocess.run(["notify-send", "-u", "critical", "-a", "Ianez", "-i", "ianez", "Promemoria di Ianez", what])
     speak("Promemoria: " + what)
     sys.exit()
-
+ 
 # ---- ascolto ----
 APPS = ["minecraft", "steam", "heroic", "discord", "browser"]
-
+ 
 def rms(chunk):
     samples = array.array("h", chunk[:len(chunk) // 2 * 2])
     return math.sqrt(sum(x * x for x in samples) / len(samples)) if samples else 0
-
+ 
 def record(wav):
     """Registra finché smetti di parlare (massimo 12 secondi)."""
     p = subprocess.Popen(["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", wav])
@@ -1207,7 +1208,7 @@ def record(wav):
     if p.poll() is None:
         p.send_signal(signal.SIGINT)
     p.wait()
-
+ 
 def listen(exe):
     hint = "Ianez, avvia, chiudi, ricordami tra 20 minuti, alza il volume, super concentrazione, "
     hint += ", ".join(APPS + sorted(core.steam_games())[:30]) + "."
@@ -1217,7 +1218,7 @@ def listen(exe):
         out = subprocess.run([exe, "-m", core.WHISPER_MODEL, "-l", "it", "-nt", "-np", "--prompt", hint, "-f", wav],
                              capture_output=True, text=True, check=True).stdout
     return re.sub(r"\[.*?\]|\(.*?\)", "", out).strip(" \n.!?,")
-
+ 
 def normalize(q):
     """Toglie le parole di cortesia e uniforma i verbi, per riconoscere i comandi."""
     t = " ".join(re.sub(r"[.,!?]+", " ", q.lower()).split())
@@ -1235,7 +1236,7 @@ def normalize(q):
         if any(core.clean(resolve(rest)) in k for k in known):
             t = "avvia " + rest
     return t
-
+ 
 def resolve(name):
     """Trova il gioco o l'app più simile a quello che hai detto."""
     name = re.sub(r"^(il gioco |il |lo |la |l')", "", name)
@@ -1245,7 +1246,7 @@ def resolve(name):
         return name
     close = difflib.get_close_matches(key, names, n=1, cutoff=0.6)
     return names[close[0]] if close else name
-
+ 
 BG, DARK, ORANGE, INK = "#1c0b02", "#33180a", "#ff7a00", "#1f2d10"
 root = tk.Tk(className="Ianez")
 root.title("Ianez")
@@ -1260,11 +1261,11 @@ talk = tk.Button(root, text="Parla", bg=ORANGE, fg="white", activebackground="#c
 talk.pack(padx=16, pady=4, fill="x")
 entry = tk.Entry(root, bg=DARK, fg="white", insertbackground=ORANGE, font=("Sans", 12))
 entry.pack(padx=16, pady=(4, 14), fill="x")
-
+ 
 state = {"busy": False, "tick": 0, "talk": 0, "server": None, "ready": False, "speaking": None, "quit": False}
 results = queue.Queue()
 history = [{"role": "system", "content": core.SYSTEM}]
-
+ 
 def draw():
     t = state["tick"]
     canvas.delete("all")
@@ -1283,7 +1284,7 @@ def draw():
         canvas.create_line(128, 141, 138, 151, 150, 155, 162, 151, 172, 141, smooth=True, fill=INK, width=5)
     canvas.create_oval(105, 185, 195, 275, fill="#8a4a1c", outline="")
     canvas.create_oval(122, 200, 145, 215, fill="#c98a4b", outline="")
-
+ 
 def handle(q):
     """Restituisce (risposta, chiudere)."""
     low = normalize(q)
@@ -1318,7 +1319,7 @@ def handle(q):
     reply = json.load(core.call("/api/chat", data))["message"]["content"]
     history.append({"role": "assistant", "content": reply})
     return reply, False
-
+ 
 def work(q):
     try:
         if q is None:
@@ -1333,7 +1334,7 @@ def work(q):
         results.put(handle(q))
     except Exception as e:
         results.put((f"Errore: {e}", False))
-
+ 
 def run(q):
     if state["busy"]:
         return
@@ -1341,13 +1342,13 @@ def run(q):
     talk.config(state="disabled", text="Ti ascolto..." if q is None else "Un attimo...")
     answer.config(text="..." if q is None else "Sto pensando...")
     threading.Thread(target=work, args=(q,), daemon=True).start()
-
+ 
 def send(_event):
     q = entry.get().strip()
     if q and not state["busy"]:
         entry.delete(0, "end")
         run(q)
-
+ 
 def close():
     if state["ready"]:
         try:
@@ -1357,7 +1358,7 @@ def close():
     if state["server"]:
         state["server"].terminate()
     root.destroy()
-
+ 
 def animate():
     state["tick"] += 1
     state["talk"] = max(0, state["talk"] - 1)
@@ -1379,7 +1380,7 @@ def animate():
                 root.after(800, close)
                 return
     root.after(90, animate)
-
+ 
 talk.config(command=lambda: run(None))
 entry.bind("<Return>", send)
 root.protocol("WM_DELETE_WINDOW", close)
@@ -1388,3 +1389,4 @@ animate()
 root.mainloop()
 IANEZAPP
 chmod +x /usr/bin/ianez-app
+ 
